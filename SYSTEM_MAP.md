@@ -4,18 +4,18 @@
 Peta ringkas struktur dan alur aplikasi MasterPart.
 
 ## Caller
-Pengguna browser yang membuka aplikasi; browser juga memuat manifest dan service worker.
+Pengguna browser; browser memuat manifest dan service worker.
 
 ## Dependensi
-HTML, Web APIs, Web App Manifest, dan Service Worker.
+Google Apps Script API, `localStorage` untuk sesi client, IndexedDB untuk cache inventori, Web App Manifest, dan Service Worker.
 
 ## Main Functions
-- `index.html`: entry point UI dan logika client-side.
+- `index.html`: login, pencarian/render katalog, sinkronisasi API, serta baca/tulis cache inventori.
 - `manifest.json`: metadata dan konfigurasi instalasi aplikasi.
 - `sw.js`: lifecycle service worker dan perilaku cache/network.
 
 ## Side Effects
-UI dapat berinteraksi dengan Web APIs; service worker dapat mengelola cache dan request jaringan. Detail perlu diverifikasi dari implementasi.
+`index.html` mengirim POST login/getData ke Google Apps Script, menyimpan sesi di `localStorage`, dan menyimpan inventori di IndexedDB. `sw.js` menyimpan asset statis ke Cache Storage.
 
 ## Alur Utama
-Browser -> `index.html` -> UI/client-side logic; browser -> `manifest.json` untuk metadata; browser -> `sw.js` untuk lifecycle dan request/cache.
+Browser -> `index.html` -> validasi nomor HP ke Google Apps Script -> sesi lokal -> baca IndexedDB dan refresh inventori via API -> pencarian/render UI. Browser memuat `manifest.json` dan menjalankan `sw.js` untuk cache asset statis.
