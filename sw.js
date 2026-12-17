@@ -1,4 +1,11 @@
-const CACHE_NAME = 'mgl-pwa-v1';
+/*
+Tujuan: Mengelola cache asset aplikasi agar UI tersedia offline.
+Caller: Browser melalui lifecycle Service Worker.
+Dependensi: Cache Storage dan fetch.
+Main Functions: install, activate, fetch event handlers.
+Side Effects: Menulis dan menghapus cache asset; meneruskan request jaringan.
+*/
+const CACHE_NAME = 'mgl-pwa-v2';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',

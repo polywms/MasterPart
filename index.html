@@ -1,3 +1,10 @@
+<!--
+Tujuan: UI katalog sparepart dengan pencarian normal dan reverse.
+Caller: Pengguna browser melalui layar login dan aplikasi utama.
+Dependensi: Google Apps Script API, localStorage, IndexedDB, Service Worker.
+Main Functions: initSystem, runSearch, renderResults, renderReverseResults.
+Side Effects: HTTP POST, penyimpanan sesi localStorage, baca/tulis cache IndexedDB.
+-->
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -97,7 +104,7 @@
         .status-badge.ready { background: #22c55e; color: white; }
         
         .search-section { background: white; padding: 15px 20px; border-bottom: 1px solid var(--border); }
-        .input-row { display: flex; gap: 15px; margin-bottom: 5px; }
+        .input-row { display: flex; gap: 10px; align-items: flex-end; margin-bottom: 5px; }
         .input-group { flex: 1; position: relative; }
         .input-group label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 6px; color: #4b5563; }
         .input-group input {
@@ -106,6 +113,16 @@
         }
         .input-group input:focus { outline: none; border-color: var(--primary); background-color: white;}
         .input-group input:disabled { background-color: #e5e7eb; cursor: not-allowed; }
+        .reverse-search-btn {
+            flex: 0 0 auto; padding: 10px 12px; border: 1px solid var(--primary);
+            border-radius: 6px; background: white; color: var(--primary);
+            font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+        }
+        .reverse-search-btn[aria-pressed="true"] { background: var(--primary); color: white; }
+        @media (max-width: 600px) {
+            .input-row { flex-direction: column; align-items: stretch; }
+            .reverse-search-btn { width: 100%; }
+        }
 
         .autocomplete-list {
             position: absolute; top: 100%; left: 0; right: 0; background: white; 
@@ -189,6 +206,9 @@
                 <input type="text" id="inputUnit" placeholder="Ketik Tipe..." disabled autocomplete="off">
                 <div id="autocompleteList" class="autocomplete-list"></div>
             </div>
+            <button type="button" id="reverseSearchBtn" class="reverse-search-btn" aria-pressed="false" title="Cari Tipe Unit berdasarkan Nama Part">
+                Reverse
+            </button>
             <div class="input-group">
                 <label>Nama Part / Type</label>
                 <input type="text" id="inputPart" placeholder="Ketik Part..." disabled autocomplete="off">
@@ -230,6 +250,8 @@
     let dbData = [];
     let dbHeaders = [];
     let uniqueTipeUnits = []; 
+    let isReverseSearch = false;
+    let inputsReady = false;
     
     const DB_NAME = "PartDatabase";
     const STORE_NAME = "inventory";
@@ -338,12 +360,10 @@
 
         inputUnit.addEventListener("input", function() {
             showAutocomplete(this.value);
-            if (this.value.trim() === "") {
+            if (this.value.trim() === "" && !isReverseSearch) {
                 inputPart.value = "";
-                inputPart.disabled = true;
-            } else {
-                inputPart.disabled = false;
             }
+            inputPart.disabled = !inputsReady || (!isReverseSearch && this.value.trim() === "");
             runSearch();
         });
 
@@ -352,6 +372,7 @@
         });
 
         inputPart.addEventListener("input", runSearch);
+        document.getElementById("reverseSearchBtn").addEventListener("click", toggleReverseSearch);
 
         loadFromIndexedDB().then(hasData => {
             if (hasData) {
@@ -378,9 +399,26 @@
     }
 
     function enableInputs() {
+        inputsReady = true;
         document.getElementById("inputUnit").disabled = false;
-        document.getElementById("inputPart").disabled = true; 
-        document.getElementById("resultContainer").innerHTML = '<div class="loading-text">Silakan ketik Tipe Unit terlebih dahulu.</div>';
+        document.getElementById("inputPart").disabled = !isReverseSearch;
+        runSearch();
+    }
+
+    function toggleReverseSearch() {
+        isReverseSearch = !isReverseSearch;
+        const button = document.getElementById("reverseSearchBtn");
+        const inputUnit = document.getElementById("inputUnit");
+        const inputPart = document.getElementById("inputPart");
+
+        button.setAttribute("aria-pressed", isReverseSearch.toString());
+        button.textContent = isReverseSearch ? "Reverse: Aktif" : "Reverse";
+        inputPart.placeholder = isReverseSearch ? "Ketik Nama Part..." : "Ketik Part...";
+        inputUnit.value = "";
+        inputPart.value = "";
+        inputPart.disabled = !inputsReady || !isReverseSearch;
+        document.getElementById("autocompleteList").style.display = "none";
+        if (inputsReady) runSearch();
     }
 
     function extractUniqueUnits() {
@@ -407,7 +445,7 @@
                 div.onclick = function() {
                     document.getElementById("inputUnit").value = uniqueTipeUnits[i];
                     list.style.display = "none";
-                    document.getElementById("inputPart").disabled = false;
+                    document.getElementById("inputPart").disabled = !inputsReady;
                     document.getElementById("inputPart").focus(); 
                     runSearch();
                 };
@@ -432,7 +470,7 @@
         const container = document.getElementById("resultContainer");
         const countLabel = document.getElementById("resultCount");
 
-        if (valUnit === "") {
+        if (!isReverseSearch && valUnit === "") {
             container.innerHTML = '<div class="loading-text">Silakan ketik Tipe Unit terlebih dahulu.</div>';
             countLabel.innerHTML = "";
             return;
@@ -440,8 +478,14 @@
 
         // KUNCI PENCARIAN FLEKSIBEL: Pecah kata kunci berdasarkan spasi
         const searchWords = valPartRaw === "" ? [] : valPartRaw.split(/\s+/);
+        if (isReverseSearch && searchWords.length === 0) {
+            container.innerHTML = '<div class="loading-text">Silakan ketik Nama Part untuk melihat Tipe Unit.</div>';
+            countLabel.innerHTML = "";
+            return;
+        }
 
         let results = [];
+        const unitResults = new Map();
         for (let i = 0; i < dbData.length; i++) {
             const row = dbData[i];
             const tUnit = (row[1] || "").toString().toLowerCase();
@@ -468,13 +512,56 @@
             }
 
             if (matchUnit && matchPart) {
-                results.push(row);
-                // Batasi 100 hasil agar HP teknisi tidak nge-lag saat merender list
-                if (results.length >= 100) break; 
+                if (isReverseSearch) {
+                    const unitName = (row[1] || "").toString().trim() || "Tipe Unit tidak diketahui";
+                    const existing = unitResults.get(unitName);
+                    if (existing) {
+                        existing.count++;
+                    } else {
+                        unitResults.set(unitName, { count: 1 });
+                    }
+                } else {
+                    results.push(row);
+                    // Batasi 100 hasil agar HP teknisi tidak nge-lag saat merender list
+                    if (results.length >= 100) break;
+                }
             }
         }
 
-        renderResults(results);
+        if (isReverseSearch) {
+            renderReverseResults(unitResults);
+        } else {
+            renderResults(results);
+        }
+    }
+
+    function renderReverseResults(unitResults) {
+        const container = document.getElementById("resultContainer");
+        const countLabel = document.getElementById("resultCount");
+        container.innerHTML = "";
+
+        if (unitResults.size === 0) {
+            container.innerHTML = '<div class="loading-text">Tidak ada Tipe Unit yang cocok dengan Nama Part.</div>';
+            countLabel.innerHTML = "";
+            return;
+        }
+
+        const sortedUnits = Array.from(unitResults.entries()).sort((a, b) => a[0].localeCompare(b[0], "id"));
+        countLabel.textContent = `Ditemukan ${sortedUnits.length} Tipe Unit`;
+
+        sortedUnits.forEach(([unitName, match]) => {
+            const div = document.createElement("div");
+            div.className = "result-item";
+            div.style.cursor = "default";
+            const unitLabel = document.createElement("div");
+            unitLabel.className = "part-no";
+            unitLabel.textContent = unitName;
+            const matchCount = document.createElement("div");
+            matchCount.className = "row-bottom";
+            matchCount.textContent = `${match.count} part cocok`;
+            div.append(unitLabel, matchCount);
+            container.appendChild(div);
+        });
     }
 
     function renderResults(results) {
